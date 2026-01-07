@@ -19,20 +19,26 @@ const App: React.FC = () => {
   const [fullName, setFullName] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Flag untuk mode development
+  const isDevMode = true;
+
   useEffect(() => {
+    // Check active session dari Supabase
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
       if (session) {
+        setSession(session);
         mapSupabaseUser(session.user);
       }
       setLoading(false);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
       if (session) {
+        setSession(session);
         mapSupabaseUser(session.user);
-      } else {
+      } else if (!isDevMode) {
+        // Hanya hapus session jika bukan di dev mode atau memang logout
+        setSession(null);
         setUser(null);
       }
     });
@@ -42,8 +48,8 @@ const App: React.FC = () => {
 
   const mapSupabaseUser = (sbUser: any) => {
     setUser({
-      id: sbUser.id,
-      name: sbUser.user_metadata?.full_name || sbUser.email?.split('@')[0],
+      id: sbUser.id || 'dev-id',
+      name: sbUser.user_metadata?.full_name || sbUser.email?.split('@')[0] || 'User',
       email: sbUser.email || '',
       plan: 'Free'
     });
@@ -56,9 +62,24 @@ const App: React.FC = () => {
 
     try {
       if (authMode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        if (isDevMode) {
+          // BYPASS LOGIN: Semua email diizinkan
+          const mockUser = {
+            id: 'dev-user-' + Math.random().toString(36).substr(2, 9),
+            email: email,
+            user_metadata: { full_name: email.split('@')[0] }
+          };
+          const mockSession = { user: mockUser, access_token: 'dev-token' };
+          
+          setSession(mockSession);
+          mapSupabaseUser(mockUser);
+          console.log("Dev Mode: Login bypassed for", email);
+        } else {
+          const { error } = await supabase.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+        }
       } else {
+        // Registrasi tetap menggunakan Supabase atau bisa di-bypass juga
         const { error } = await supabase.auth.signUp({
           email,
           password,
@@ -77,7 +98,11 @@ const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    if (!isDevMode) {
+      await supabase.auth.signOut();
+    }
+    setSession(null);
+    setUser(null);
     setActiveTab('dashboard');
   };
 
@@ -112,6 +137,12 @@ const App: React.FC = () => {
                 </span>
               </div>
             </div>
+            {isDevMode && (
+               <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 text-sm">
+                  <i className="fas fa-info-circle mr-2"></i>
+                  Anda sedang dalam <strong>Mode Pengembangan</strong>. Auth Supabase dinonaktifkan untuk sementara.
+               </div>
+            )}
             <div className="pt-6">
               <button 
                 onClick={handleLogout}
@@ -141,7 +172,15 @@ const App: React.FC = () => {
   if (!session) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden p-8 md:p-12 animate-fadeIn">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden p-8 md:p-12 animate-fadeIn relative">
+          {isDevMode && (
+            <div className="absolute top-4 right-4">
+              <span className="bg-amber-100 text-amber-700 text-[10px] font-bold px-2 py-1 rounded-full uppercase tracking-tighter">
+                Development Mode
+              </span>
+            </div>
+          )}
+          
           <div className="text-center mb-10">
             <div className="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center text-white text-3xl mx-auto mb-4">
               <i className="fas fa-rocket"></i>
@@ -156,6 +195,11 @@ const App: React.FC = () => {
               <span>{error}</span>
             </div>
           )}
+
+          <div className="mb-6 p-4 bg-indigo-50 rounded-xl text-xs text-indigo-700 leading-relaxed border border-indigo-100">
+            <i className="fas fa-lightbulb mr-2"></i>
+            <strong>Demo:</strong> Masukkan email apa saja dan password sembarang untuk masuk.
+          </div>
 
           <form onSubmit={handleAuth} className="space-y-5">
             {authMode === 'register' && (
@@ -189,7 +233,7 @@ const App: React.FC = () => {
               disabled={loading}
               className="w-full py-4 bg-indigo-600 text-white rounded-xl font-bold shadow-lg hover:bg-indigo-700 transform transition hover:-translate-y-1 disabled:opacity-50 disabled:transform-none"
             >
-              {loading ? <i className="fas fa-spinner animate-spin"></i> : (authMode === 'login' ? 'Masuk Sekarang' : 'Daftar Akun')}
+              {loading ? <i className="fas fa-spinner animate-spin"></i> : (authMode === 'login' ? 'Masuk Sekarang (Bypass)' : 'Daftar Akun')}
             </button>
           </form>
 
@@ -217,7 +261,7 @@ const App: React.FC = () => {
             <div className="h-4 w-px bg-slate-200 mx-1"></div>
             <span className="text-xs bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-full flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
-              Supabase Connected
+              {isDevMode ? 'Dev Mode (Bypass Auth)' : 'Supabase Connected'}
             </span>
           </div>
           <div className="flex items-center gap-6">
@@ -246,7 +290,7 @@ const App: React.FC = () => {
           <span className="text-slate-200">|</span>
           <div className="flex items-center gap-1.5">
             <i className="fas fa-shield-alt"></i>
-            Data Terenkripsi Supabase
+            {isDevMode ? 'Local Dev Mode' : 'Data Terenkripsi Supabase'}
           </div>
         </footer>
       </main>
